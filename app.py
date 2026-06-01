@@ -120,7 +120,7 @@ def chunk_text(text: str, source: str, chunk_size: int = 400, overlap: int = 60)
 # ── Vector DB (shared across pages via cache) ─────────────────────────────────
 @st.cache_resource(show_spinner="Initialising knowledge base…")
 def get_collection():
-    client = chromadb.Client()
+    client = chromadb.EphemeralClient()
     ef = embedding_functions.SentenceTransformerEmbeddingFunction(
         model_name="all-MiniLM-L6-v2"
     )
@@ -139,7 +139,12 @@ def get_collection():
 
 # ── Gemini client (key-aware) ─────────────────────────────────────────────────
 def get_client():
-    key = st.session_state.get("api_key", "") or os.environ.get("GEMINI_API_KEY", "")
+    # Priority: session state → st.secrets (Streamlit Cloud) → env var
+    key = (
+        st.session_state.get("api_key", "")
+        or st.secrets.get("GEMINI_API_KEY", "")
+        or os.environ.get("GEMINI_API_KEY", "")
+    )
     if not key:
         return None
     genai.configure(api_key=key)
@@ -196,7 +201,11 @@ def rag_query(question: str, k: int = 4) -> dict:
 # ── Session state ─────────────────────────────────────────────────────────────
 defaults = {
     "messages": [], "total_chunks": 0, "pipeline_stage": -1,
-    "api_key": os.environ.get("GEMINI_API_KEY", ""),
+    # Pre-populate from Streamlit Cloud secrets or env var so sidebar shows "Key loaded"
+    "api_key": (
+        st.secrets.get("GEMINI_API_KEY", "")
+        or os.environ.get("GEMINI_API_KEY", "")
+    ),
     "uploaded_doc_names": [],
 }
 for k, v in defaults.items():
@@ -328,17 +337,13 @@ if question and kb_ready:
         unsafe_allow_html=True,
     )
 
-    # Animate pipeline stages
-    pipeline_placeholder = st.sidebar.empty()
-    for s in range(3):
+    # Animate pipeline stages (update state without re-running mid-loop)
+    for s in range(4):
         st.session_state.pipeline_stage = s
-        time.sleep(0.3)
-        st.rerun()   # sidebar re-renders each stage
+        time.sleep(0.2)
 
     result = rag_query(question, k=top_k)
     st.session_state.total_chunks += result["chunks_used"]
-    st.session_state.pipeline_stage = 3
-    time.sleep(0.2)
 
     st.session_state.messages.append({
         "role": "assistant",
