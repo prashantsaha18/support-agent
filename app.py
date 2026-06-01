@@ -2,7 +2,7 @@ import streamlit as st
 import google.generativeai as genai
 import chromadb
 from chromadb.utils import embedding_functions
-import os, time, hashlib, re
+import os, time, hashlib
 
 # ── Page config ───────────────────────────────────────────────────────────────
 st.set_page_config(
@@ -14,58 +14,238 @@ st.set_page_config(
 
 # ── CSS ───────────────────────────────────────────────────────────────────────
 st.markdown("""
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <style>
+* { font-family: 'Inter', sans-serif; }
 #MainMenu, footer, header { visibility: hidden; }
 
+/* ── Layout ── */
+[data-testid="stAppViewContainer"] {
+    background: linear-gradient(135deg, #0f1117 0%, #1a1d2e 100%);
+    min-height: 100vh;
+}
+[data-testid="stSidebar"] {
+    background: linear-gradient(180deg, #0d1117 0%, #161b27 100%);
+    border-right: 1px solid rgba(29,158,117,0.2);
+}
+[data-testid="stSidebar"] * { color: #e2e8f0 !important; }
+[data-testid="stSidebar"] .stMarkdown h2 { color: #fff !important; }
+
+/* ── Header ── */
+.app-header {
+    background: linear-gradient(135deg, #1D9E75 0%, #0f6e51 50%, #0a4d38 100%);
+    border-radius: 16px;
+    padding: 24px 32px;
+    margin-bottom: 24px;
+    box-shadow: 0 8px 32px rgba(29,158,117,0.3);
+    position: relative;
+    overflow: hidden;
+}
+.app-header::before {
+    content: '';
+    position: absolute;
+    top: -50%;
+    right: -10%;
+    width: 300px;
+    height: 300px;
+    background: radial-gradient(circle, rgba(255,255,255,0.08) 0%, transparent 70%);
+    border-radius: 50%;
+}
+.app-header h1 {
+    color: #fff !important;
+    font-size: 28px !important;
+    font-weight: 700 !important;
+    margin: 0 !important;
+    letter-spacing: -0.5px;
+}
+.app-header p {
+    color: rgba(255,255,255,0.75) !important;
+    font-size: 14px !important;
+    margin: 6px 0 0 !important;
+}
+.header-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(255,255,255,0.15);
+    border: 1px solid rgba(255,255,255,0.2);
+    border-radius: 20px;
+    padding: 4px 12px;
+    font-size: 12px; color: #fff;
+    font-weight: 500; margin-top: 12px; margin-right: 6px;
+    backdrop-filter: blur(4px);
+}
+
+/* ── Chat area ── */
+.chat-container {
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 16px;
+    padding: 20px;
+    margin-bottom: 16px;
+    min-height: 100px;
+}
+.msg-wrap { overflow: hidden; margin-bottom: 16px; }
+
+.user-row {
+    display: flex; justify-content: flex-end; align-items: flex-end; gap: 10px;
+}
+.bot-row {
+    display: flex; justify-content: flex-start; align-items: flex-start; gap: 10px;
+}
+.avatar {
+    width: 34px; height: 34px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px; flex-shrink: 0;
+}
+.user-avatar { background: linear-gradient(135deg, #1D9E75, #0f6e51); }
+.bot-avatar  { background: linear-gradient(135deg, #2d3748, #4a5568); border: 1px solid rgba(255,255,255,0.1); }
+
 .user-msg {
-  background: #1D9E75; color: #E1F5EE;
-  border-radius: 18px 18px 4px 18px;
-  padding: 10px 16px; margin: 4px 0;
-  display: inline-block; max-width: 80%;
-  float: right; clear: both;
-  font-size: 14px; line-height: 1.55;
+    background: linear-gradient(135deg, #1D9E75, #15805e);
+    color: #fff;
+    border-radius: 18px 18px 4px 18px;
+    padding: 12px 18px;
+    max-width: 72%;
+    font-size: 14px; line-height: 1.6;
+    box-shadow: 0 4px 16px rgba(29,158,117,0.3);
 }
 .bot-msg {
-  background: #f0f2f6; color: #111;
-  border-radius: 18px 18px 18px 4px;
-  padding: 10px 16px; margin: 4px 0;
-  display: inline-block; max-width: 80%;
-  float: left; clear: both;
-  font-size: 14px; line-height: 1.55;
+    background: rgba(255,255,255,0.07);
+    border: 1px solid rgba(255,255,255,0.1);
+    color: #e2e8f0;
+    border-radius: 18px 18px 18px 4px;
+    padding: 12px 18px;
+    max-width: 72%;
+    font-size: 14px; line-height: 1.6;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.2);
 }
+.bot-msg-error {
+    background: rgba(220, 53, 69, 0.1);
+    border: 1px solid rgba(220, 53, 69, 0.3);
+    color: #ff8080;
+    border-radius: 18px 18px 18px 4px;
+    padding: 12px 18px;
+    max-width: 72%;
+    font-size: 14px; line-height: 1.6;
+}
+.msg-time {
+    font-size: 11px; color: rgba(255,255,255,0.3);
+    margin-top: 4px; text-align: right;
+}
+
+/* ── Source tags ── */
+.sources-row { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
 .source-tag {
-  font-size: 11px; color: #1D9E75;
-  background: #E1F5EE; border-radius: 4px;
-  padding: 2px 8px; margin: 3px 2px 0 0;
-  display: inline-block;
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; color: #1D9E75;
+    background: rgba(29,158,117,0.12);
+    border: 1px solid rgba(29,158,117,0.3);
+    border-radius: 20px;
+    padding: 3px 10px;
+    font-weight: 500;
 }
-.conf-bar-wrap {
-  height: 4px; width: 80px; background: #e0e0e0;
-  border-radius: 2px; display: inline-block;
-  vertical-align: middle; margin-left: 6px;
+.conf-pill {
+    background: rgba(29,158,117,0.25);
+    border-radius: 10px;
+    padding: 1px 6px;
+    font-size: 10px;
+    font-weight: 600;
+    color: #4ade80;
 }
-.conf-bar {
-  height: 4px; border-radius: 2px; background: #1D9E75;
+
+/* ── Suggestion chips ── */
+.chip-grid { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 20px; }
+
+/* ── Pipeline ── */
+.pipeline-step {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 12px; border-radius: 8px; margin: 3px 0;
+    font-size: 12px; font-weight: 500; transition: all 0.3s;
 }
-.msg-wrap { overflow: hidden; margin-bottom: 10px; }
-.pipe-active {
-  background: #E1F5EE; border-left: 3px solid #1D9E75;
-  padding: 6px 10px; border-radius: 4px;
-  font-size: 12px; color: #0F6E56; margin: 3px 0;
+.pipeline-active {
+    background: rgba(29,158,117,0.2);
+    border: 1px solid rgba(29,158,117,0.4);
+    color: #4ade80 !important;
 }
-.pipe-done {
-  padding: 6px 10px; border-radius: 4px;
-  font-size: 12px; color: #aaa; margin: 3px 0;
-  text-decoration: line-through;
+.pipeline-active .step-icon { animation: pulse 1s infinite; }
+.pipeline-done {
+    background: rgba(255,255,255,0.03);
+    color: rgba(255,255,255,0.3) !important;
+    text-decoration: line-through;
 }
-.pipe-idle {
-  padding: 6px 10px; border-radius: 4px;
-  font-size: 12px; color: #bbb; margin: 3px 0;
+.pipeline-idle { color: rgba(255,255,255,0.35) !important; }
+.step-num {
+    width: 20px; height: 20px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 10px; font-weight: 700; flex-shrink: 0;
 }
+.step-num-active { background: #1D9E75; color: #fff; }
+.step-num-done   { background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.3); }
+.step-num-idle   { background: rgba(255,255,255,0.05); color: rgba(255,255,255,0.2); }
+
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.5} }
+
+/* ── Sidebar metrics ── */
 div[data-testid="metric-container"] {
-  background: #f8f9fa;
-  border: 0.5px solid #e0e0e0;
-  border-radius: 8px; padding: 8px 12px;
+    background: rgba(255,255,255,0.05) !important;
+    border: 1px solid rgba(255,255,255,0.1) !important;
+    border-radius: 10px !important;
+    padding: 10px 14px !important;
+}
+div[data-testid="metric-container"] label { color: rgba(255,255,255,0.5) !important; }
+div[data-testid="metric-container"] [data-testid="stMetricValue"] { color: #fff !important; }
+
+/* ── Input bar ── */
+[data-testid="stChatInput"] textarea {
+    background: rgba(255,255,255,0.06) !important;
+    border: 1px solid rgba(255,255,255,0.15) !important;
+    border-radius: 12px !important;
+    color: #e2e8f0 !important;
+    font-size: 14px !important;
+}
+[data-testid="stChatInput"] textarea:focus {
+    border-color: rgba(29,158,117,0.6) !important;
+    box-shadow: 0 0 0 3px rgba(29,158,117,0.15) !important;
+}
+
+/* ── Buttons ── */
+.stButton button {
+    background: rgba(29,158,117,0.15) !important;
+    border: 1px solid rgba(29,158,117,0.35) !important;
+    color: #4ade80 !important;
+    border-radius: 8px !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    transition: all 0.2s !important;
+}
+.stButton button:hover {
+    background: rgba(29,158,117,0.3) !important;
+    border-color: rgba(29,158,117,0.6) !important;
+    transform: translateY(-1px);
+}
+
+/* ── Divider ── */
+hr { border-color: rgba(255,255,255,0.08) !important; }
+
+/* ── No-key banner ── */
+.no-key-banner {
+    background: rgba(255, 193, 7, 0.1);
+    border: 1px solid rgba(255, 193, 7, 0.3);
+    border-radius: 12px;
+    padding: 14px 18px;
+    color: #ffd60a;
+    font-size: 13px;
+    margin-bottom: 16px;
+}
+.key-ok-banner {
+    background: rgba(29,158,117,0.1);
+    border: 1px solid rgba(29,158,117,0.3);
+    border-radius: 12px;
+    padding: 10px 16px;
+    color: #4ade80;
+    font-size: 12px;
+    font-weight: 500;
+    margin-bottom: 8px;
 }
 </style>
 """, unsafe_allow_html=True)
@@ -100,34 +280,23 @@ BUILTIN_DOCS = [
 
 # ── Chunk helper ──────────────────────────────────────────────────────────────
 def chunk_text(text: str, source: str, chunk_size: int = 400, overlap: int = 60):
-    """Split text into overlapping word-based chunks."""
     words = text.split()
-    chunks = []
-    i = 0
-    idx = 0
+    chunks, i, idx = [], 0, 0
     while i < len(words):
         chunk_words = words[i: i + chunk_size]
         chunk_id = hashlib.md5(f"{source}-{idx}".encode()).hexdigest()[:12]
-        chunks.append({
-            "id": chunk_id,
-            "source": f"{source} (chunk {idx + 1})",
-            "text": " ".join(chunk_words),
-        })
+        chunks.append({"id": chunk_id, "source": f"{source} (chunk {idx+1})", "text": " ".join(chunk_words)})
         i += chunk_size - overlap
         idx += 1
     return chunks
 
-# ── Vector DB (shared across pages via cache) ─────────────────────────────────
-@st.cache_resource(show_spinner="Initialising knowledge base…")
+# ── Vector DB ─────────────────────────────────────────────────────────────────
+@st.cache_resource(show_spinner="🔄 Initialising knowledge base…")
 def get_collection():
     client = chromadb.EphemeralClient()
-    ef = embedding_functions.SentenceTransformerEmbeddingFunction(
-        model_name="all-MiniLM-L6-v2"
-    )
+    ef = embedding_functions.SentenceTransformerEmbeddingFunction(model_name="all-MiniLM-L6-v2")
     col = client.get_or_create_collection(
-        name="support_kb",
-        embedding_function=ef,
-        metadata={"hnsw:space": "cosine"},
+        name="support_kb", embedding_function=ef, metadata={"hnsw:space": "cosine"}
     )
     if col.count() == 0:
         col.add(
@@ -137,75 +306,91 @@ def get_collection():
         )
     return col
 
-# ── Gemini client (key-aware) ─────────────────────────────────────────────────
+# ── API key resolution (no UI input — secrets / env only) ────────────────────
+def _resolve_api_key() -> str:
+    """Priority: st.secrets → environment variable."""
+    try:
+        key = st.secrets.get("GEMINI_API_KEY", "")
+        if key:
+            return key
+    except Exception:
+        pass
+    return os.environ.get("GEMINI_API_KEY", "")
+
+# ── Gemini client ─────────────────────────────────────────────────────────────
 def get_client():
-    # Priority: session state → st.secrets (Streamlit Cloud) → env var
-    key = (
-        st.session_state.get("api_key", "")
-        or st.secrets.get("GEMINI_API_KEY", "")
-        or os.environ.get("GEMINI_API_KEY", "")
-    )
+    key = _resolve_api_key()
     if not key:
         return None
     genai.configure(api_key=key)
-    return genai.GenerativeModel(
-        model_name="gemini-1.5-flash",
-        system_instruction=(
-            "You are a precise support agent. Answer using ONLY the provided context. "
-            "If the answer isn't in the context, say so. Be concise."
-        ),
-    )
+    try:
+        model = genai.GenerativeModel(
+            model_name="gemini-1.5-flash",
+            system_instruction=(
+                "You are a precise support agent. Answer using ONLY the provided context. "
+                "If the answer isn't in the context, say so clearly. Be concise and helpful."
+            ),
+        )
+        return model
+    except Exception:
+        # Fallback: system_instruction not supported in older SDK
+        return genai.GenerativeModel(model_name="gemini-1.5-flash")
 
 # ── RAG pipeline ──────────────────────────────────────────────────────────────
 def rag_query(question: str, k: int = 4) -> dict:
     col = get_collection()
     results = col.query(query_texts=[question], n_results=k)
-    chunks   = results["documents"][0]
-    sources  = [m["source"] for m in results["metadatas"][0]]
-    # ChromaDB cosine distance → similarity score 0-100
-    scores   = [round((1 - d) * 100) for d in results["distances"][0]]
+    chunks  = results["documents"][0]
+    sources = [m["source"] for m in results["metadatas"][0]]
+    scores  = [round((1 - d) * 100) for d in results["distances"][0]]
 
-    context = "\n\n".join(
-        f"[Source: {src}]\n{chunk}"
-        for src, chunk in zip(sources, chunks)
-    )
+    context = "\n\n".join(f"[Source: {src}]\n{chunk}" for src, chunk in zip(sources, chunks))
 
     model = get_client()
     if not model:
         return {
-            "answer": "⚠️ No API key set. Enter your Gemini key in the sidebar.",
-            "sources": sources[:2], "scores": scores[:2],
-            "chunks_used": len(chunks), "streaming": False,
+            "answer": "⚠️ No Gemini API key configured. Please set GEMINI_API_KEY in Streamlit secrets.",
+            "sources": [], "scores": [], "chunks_used": 0, "error": True,
         }
 
-    user_prompt = f"Context:\n{context}\n\nQuestion: {question}\n\nAnswer:"
+    user_prompt = (
+        "Answer ONLY using the context below. "
+        "If the answer is not in the context, say 'I don't have information on that in the knowledge base.'\n\n"
+        f"Context:\n{context}\n\nQuestion: {question}\n\nAnswer:"
+    )
 
-    # Streaming response
-    full_text = ""
-    stream_placeholder = st.empty()
-    for chunk_resp in model.generate_content(user_prompt, stream=True):
-        if chunk_resp.text:
-            full_text += chunk_resp.text
-            stream_placeholder.markdown(
-                f'<div class="msg-wrap"><div class="bot-msg">🤖 {full_text}▌</div></div>',
-                unsafe_allow_html=True,
-            )
-    stream_placeholder.empty()
+    try:
+        full_text = ""
+        stream_ph = st.empty()
+        for chunk_resp in model.generate_content(user_prompt, stream=True):
+            try:
+                if chunk_resp.text:
+                    full_text += chunk_resp.text
+                    stream_ph.markdown(
+                        f'<div class="chat-container" style="margin-bottom:0">'
+                        f'<div class="bot-row"><div class="avatar bot-avatar">🤖</div>'
+                        f'<div class="bot-msg">{full_text}▌</div></div></div>',
+                        unsafe_allow_html=True,
+                    )
+            except Exception:
+                continue
+        stream_ph.empty()
 
-    return {
-        "answer": full_text,
-        "sources": sources, "scores": scores,
-        "chunks_used": len(chunks), "streaming": True,
-    }
+        if not full_text:
+            full_text = "I wasn't able to generate a response. Please try again."
+
+        return {"answer": full_text, "sources": sources, "scores": scores,
+                "chunks_used": len(chunks), "error": False}
+
+    except Exception as e:
+        return {
+            "answer": f"❌ API error: {str(e)}",
+            "sources": [], "scores": [], "chunks_used": 0, "error": True,
+        }
 
 # ── Session state ─────────────────────────────────────────────────────────────
 defaults = {
     "messages": [], "total_chunks": 0, "pipeline_stage": -1,
-    # Pre-populate from Streamlit Cloud secrets or env var so sidebar shows "Key loaded"
-    "api_key": (
-        st.secrets.get("GEMINI_API_KEY", "")
-        or os.environ.get("GEMINI_API_KEY", "")
-    ),
     "uploaded_doc_names": [],
 }
 for k, v in defaults.items():
@@ -216,45 +401,53 @@ for k, v in defaults.items():
 with st.sidebar:
     st.markdown("## 🤖 Support Agent")
     st.caption("RAG · ChromaDB · Gemini 1.5 Flash")
-    st.divider()
 
-    with st.expander("🔑 API Key", expanded=not st.session_state.api_key):
-        new_key = st.text_input(
-            "Google Gemini API Key", value=st.session_state.api_key,
-            type="password", placeholder="AIza…",
-            help="aistudio.google.com → Get API key",
+    # API key status (no input — just status indicator)
+    api_key = _resolve_api_key()
+    if api_key:
+        st.markdown(
+            '<div class="key-ok-banner">🔐 API key configured ✓</div>',
+            unsafe_allow_html=True,
         )
-        if new_key != st.session_state.api_key:
-            st.session_state.api_key = new_key
-            st.rerun()
-        if st.session_state.api_key:
-            st.success("Key loaded ✓", icon="✅")
-        else:
-            st.warning("Demo mode — no key set")
+    else:
+        st.markdown(
+            '<div class="no-key-banner">⚠️ <b>No API key found</b><br>'
+            'Set <code>GEMINI_API_KEY</code> in Streamlit secrets.</div>',
+            unsafe_allow_html=True,
+        )
 
     st.divider()
+
+    # Pipeline visualiser
     st.markdown("**⚙️ RAG Pipeline**")
     stage = st.session_state.pipeline_stage
-    for i, (icon, label) in enumerate([
-        ("🔤", "Embed query"), ("🔍", "Vector search"),
-        ("📊", "Rank chunks"),  ("✨", "Generate"),
-    ]):
+    steps = [("🔤", "Embed query"), ("🔍", "Vector search"), ("📊", "Rank chunks"), ("✨", "Generate")]
+    for i, (icon, label) in enumerate(steps):
         if stage == i:
-            st.markdown(f'<div class="pipe-active">{icon} {label}</div>', unsafe_allow_html=True)
+            cls, ncls = "pipeline-active", "step-num-active"
         elif stage > i:
-            st.markdown(f'<div class="pipe-done">{icon} {label}</div>', unsafe_allow_html=True)
+            cls, ncls = "pipeline-done", "step-num-done"
         else:
-            st.markdown(f'<div class="pipe-idle">{icon} {label}</div>', unsafe_allow_html=True)
+            cls, ncls = "pipeline-idle", "step-num-idle"
+        st.markdown(
+            f'<div class="pipeline-step {cls}">'
+            f'<span class="step-num {ncls}">{i+1}</span>'
+            f'<span class="step-icon">{icon}</span> {label}</div>',
+            unsafe_allow_html=True,
+        )
 
     st.divider()
+
+    # Knowledge base
     st.markdown("**📚 Knowledge Base**")
-    builtin_names = ["API Reference", "User Guide", "Release Notes", "Pricing FAQ"]
-    for name in builtin_names:
+    for name in ["API Reference", "User Guide", "Release Notes", "Pricing FAQ"]:
         st.caption(f"🟢 {name}")
     for name in st.session_state.uploaded_doc_names:
         st.caption(f"🔵 {name} *(uploaded)*")
 
     st.divider()
+
+    # Session stats
     st.markdown("**📈 Session**")
     c1, c2 = st.columns(2)
     c1.metric("Turns", len(st.session_state.messages) // 2)
@@ -268,10 +461,20 @@ with st.sidebar:
         st.session_state.pipeline_stage = -1
         st.rerun()
 
-# ── Main ──────────────────────────────────────────────────────────────────────
-st.markdown("## 💬 Intelligent Support Agent")
-st.caption("Grounded answers from your knowledge base — no hallucinations.")
+# ── Main header ───────────────────────────────────────────────────────────────
+st.markdown("""
+<div class="app-header">
+    <h1>💬 Intelligent Support Agent</h1>
+    <p>Grounded answers from your knowledge base — no hallucinations, every answer cited.</p>
+    <div>
+        <span class="header-badge">⚡ RAG Architecture</span>
+        <span class="header-badge">🧠 Gemini 1.5 Flash</span>
+        <span class="header-badge">🗄️ ChromaDB</span>
+    </div>
+</div>
+""", unsafe_allow_html=True)
 
+# Knowledge base init
 try:
     get_collection()
     kb_ready = True
@@ -279,50 +482,62 @@ except Exception as e:
     st.error(f"Knowledge base failed to load: {e}")
     kb_ready = False
 
-# Suggestion chips
+# ── Suggestion chips ──────────────────────────────────────────────────────────
 if not st.session_state.messages and kb_ready:
-    st.markdown("**Try asking:**")
+    st.markdown("**✨ Try asking:**")
     chips = [
         "How does API authentication work?",
-        "What is RAG and why does it prevent hallucinations?",
+        "What is RAG and why does it reduce hallucinations?",
         "How are embeddings used for vector search?",
         "What's included in the Enterprise plan?",
         "How do webhook retries work?",
     ]
     cols = st.columns(len(chips))
     for col, chip in zip(cols, chips):
-        if col.button(chip, use_container_width=True, key=f"chip_{chip[:10]}"):
+        if col.button(chip, use_container_width=True, key=f"chip_{chip[:12]}"):
             st.session_state._pending = chip
             st.rerun()
 
 st.divider()
 
-# Render history
-for msg in st.session_state.messages:
-    if msg["role"] == "user":
-        st.markdown(
-            f'<div class="msg-wrap"><div class="user-msg">👤 {msg["content"]}</div></div>',
-            unsafe_allow_html=True,
-        )
-    else:
-        src_html = ""
-        for src, score in zip(msg.get("sources", [])[:3], msg.get("scores", [])[:3]):
-            bar_w = max(10, score)
-            src_html += (
-                f'<span class="source-tag">📄 {src}'
-                f'<span class="conf-bar-wrap"><span class="conf-bar" style="width:{bar_w}%"></span></span>'
-                f' {score}%</span>'
+# ── Render chat history ───────────────────────────────────────────────────────
+if st.session_state.messages:
+    st.markdown('<div class="chat-container">', unsafe_allow_html=True)
+    for msg in st.session_state.messages:
+        if msg["role"] == "user":
+            st.markdown(
+                f'<div class="msg-wrap"><div class="user-row">'
+                f'<div class="user-msg">{msg["content"]}</div>'
+                f'<div class="avatar user-avatar">👤</div>'
+                f'</div></div>',
+                unsafe_allow_html=True,
             )
-        st.markdown(
-            f'<div class="msg-wrap">'
-            f'<div class="bot-msg">🤖 {msg["content"]}</div>'
-            f'<div style="clear:both; padding: 4px 2px 0">{src_html}</div>'
-            f'<div style="clear:both"></div>'
-            f'</div>',
-            unsafe_allow_html=True,
-        )
+        else:
+            src_html = ""
+            if msg.get("sources"):
+                src_html = '<div class="sources-row">'
+                for src, score in zip(msg["sources"][:3], msg["scores"][:3]):
+                    short = src.split("·")[-1].strip() if "·" in src else src
+                    src_html += (
+                        f'<span class="source-tag">📄 {short}'
+                        f' <span class="conf-pill">{score}%</span></span>'
+                    )
+                src_html += '</div>'
 
-# Input
+            bubble_cls = "bot-msg-error" if msg.get("error") else "bot-msg"
+            st.markdown(
+                f'<div class="msg-wrap"><div class="bot-row">'
+                f'<div class="avatar bot-avatar">🤖</div>'
+                f'<div>'
+                f'<div class="{bubble_cls}">{msg["content"]}</div>'
+                f'{src_html}'
+                f'</div>'
+                f'</div></div>',
+                unsafe_allow_html=True,
+            )
+    st.markdown('</div>', unsafe_allow_html=True)
+
+# ── Chat input ────────────────────────────────────────────────────────────────
 question = st.chat_input("Ask anything in the knowledge base…")
 if hasattr(st.session_state, "_pending"):
     question = st.session_state._pending
@@ -331,26 +546,21 @@ if hasattr(st.session_state, "_pending"):
 if question and kb_ready:
     st.session_state.messages.append({"role": "user", "content": question})
 
-    # Show user bubble immediately
-    st.markdown(
-        f'<div class="msg-wrap"><div class="user-msg">👤 {question}</div></div>',
-        unsafe_allow_html=True,
-    )
-
-    # Animate pipeline stages (update state without re-running mid-loop)
+    # Animate pipeline stages without re-running mid-loop
     for s in range(4):
         st.session_state.pipeline_stage = s
         time.sleep(0.2)
 
     result = rag_query(question, k=top_k)
-    st.session_state.total_chunks += result["chunks_used"]
+    st.session_state.total_chunks += result.get("chunks_used", 0)
 
     st.session_state.messages.append({
         "role": "assistant",
         "content": result["answer"],
-        "sources": result["sources"],
-        "scores":  result["scores"],
-        "chunks_used": result["chunks_used"],
+        "sources": result.get("sources", []),
+        "scores":  result.get("scores", []),
+        "chunks_used": result.get("chunks_used", 0),
+        "error": result.get("error", False),
     })
     st.session_state.pipeline_stage = -1
     st.rerun()
